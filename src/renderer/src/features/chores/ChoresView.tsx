@@ -30,9 +30,13 @@ function ChoreRow({
 }) {
   const mutations = useChoreMutations()
   const toggle = (): void => {
+    // logged to the kiosk's main log, so a tap that seems to do nothing can be traced
+    console.info(`[osl] chore tap ${chore.choreId} date=${date} completed=${chore.completed} canCheck=${canCheck}`)
     if (!canCheck) return
-    if (chore.completed) mutations.uncomplete.mutate({ choreId: chore.choreId, date })
-    else mutations.complete.mutate({ choreId: chore.choreId, date })
+    const input = { choreId: chore.choreId, date }
+    const onSuccess = (): void => console.info(`[osl] chore ${chore.completed ? 'unchecked' : 'checked'} ${chore.choreId}`)
+    if (chore.completed) mutations.uncomplete.mutate(input, { onSuccess })
+    else mutations.complete.mutate(input, { onSuccess })
   }
   return (
     <button

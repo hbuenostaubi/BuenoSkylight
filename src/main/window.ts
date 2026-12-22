@@ -32,6 +32,21 @@ export function createMainWindow(): BrowserWindow {
     return { action: 'deny' }
   })
 
+  // The renderer's console is otherwise invisible on the kiosk. Forward its
+  // warnings/errors and our own `[osl]` diagnostics to the main log (stdout),
+  // and note every page (re)load, since a reload drops any in-flight taps.
+  win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    if (level < 2 && !message.startsWith('[osl]')) return
+    const where = level >= 2 && sourceId ? ` (${sourceId}:${line})` : ''
+    const out = `[renderer] ${new Date().toISOString()} ${message}${where}`
+    if (level >= 3) console.error(out)
+    else if (level === 2) console.warn(out)
+    else console.log(out)
+  })
+  win.webContents.on('did-finish-load', () => {
+    console.log(`[main] ${new Date().toISOString()} renderer loaded ${win.webContents.getURL()}`)
+  })
+
   if (isDev) {
     void win.loadURL(process.env['ELECTRON_RENDERER_URL']!)
   } else {

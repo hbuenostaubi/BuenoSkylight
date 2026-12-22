@@ -543,7 +543,8 @@ function ChoresTab() {
 
   const [editingChore, setEditingChore] = useState<ChoreDto | 'new' | null>(null)
   const [choreTitle, setChoreTitle] = useState('')
-  const [chorePerson, setChorePerson] = useState<string | null>(null)
+  // a new chore can be created for several people at once; an existing chore belongs to one
+  const [chorePeople, setChorePeople] = useState<string[]>([])
   const [choreStars, setChoreStars] = useState(1)
   const [schedule, setSchedule] = useState<ScheduleKind>('daily')
   const [weekdays, setWeekdays] = useState<number[]>([])
@@ -557,14 +558,14 @@ function ChoresTab() {
     setEditingChore(c)
     if (c === 'new') {
       setChoreTitle('')
-      setChorePerson(people[0]?.id ?? null)
+      setChorePeople(people[0] ? [people[0].id] : [])
       setChoreStars(1)
       setSchedule('daily')
       setWeekdays([])
       setRoutine('any')
     } else {
       setChoreTitle(c.title)
-      setChorePerson(c.personId)
+      setChorePeople([c.personId])
       setChoreStars(c.starsValue)
       setSchedule(scheduleOf(c.recurrence))
       setWeekdays(c.recurrence?.byWeekdays ?? [])
@@ -573,7 +574,7 @@ function ChoresTab() {
   }
 
   const saveChore = (): void => {
-    if (!choreTitle.trim() || !chorePerson) return
+    if (!choreTitle.trim() || chorePeople.length === 0) return
     const recurrence: RecurrenceInput | null =
       schedule === 'once'
         ? null
@@ -582,13 +583,19 @@ function ChoresTab() {
           : { freq: 'weekly', byWeekdays: weekdays.length > 0 ? weekdays : [0] }
     const common = {
       title: choreTitle.trim(),
-      personId: chorePerson,
       starsValue: choreStars,
       recurrence,
       routine: routine === 'any' ? null : routine
     }
-    if (editingChore === 'new') choreMutations.create.mutate(common)
-    else if (editingChore) choreMutations.update.mutate({ id: editingChore.id, ...common })
+    if (editingChore === 'new') {
+      // one chore per person, created in order; a failure toasts (onError) and stops the rest
+      const personIds = people.filter((p) => chorePeople.includes(p.id)).map((p) => p.id)
+      void (async () => {
+        for (const personId of personIds) await choreMutations.create.mutateAsync({ ...common, personId })
+      })().catch(() => {})
+    } else if (editingChore) {
+      choreMutations.update.mutate({ id: editingChore.id, personId: chorePeople[0], ...common })
+    }
     setEditingChore(null)
   }
 
@@ -699,13 +706,33 @@ function ChoresTab() {
           <div>
             <FieldLabel>Who</FieldLabel>
             <div className="flex flex-wrap gap-2">
+              {editingChore === 'new' && people.length > 1 && (
+                <button
+                  type="button"
+                  aria-pressed={chorePeople.length === people.length}
+                  onClick={() => setChorePeople(chorePeople.length === people.length ? [] : people.map((p) => p.id))}
+                  className={`pressable rounded-full border-2 px-4 py-2 text-base font-bold ${
+                    chorePeople.length === people.length
+                      ? 'border-transparent bg-ink text-paper'
+                      : 'border-line bg-card text-ink-soft'
+                  }`}
+                >
+                  Everyone
+                </button>
+              )}
               {people.map((p) => {
-                const on = chorePerson === p.id
+                const on = chorePeople.includes(p.id)
                 return (
                   <button
                     key={p.id}
                     type="button"
-                    onClick={() => setChorePerson(p.id)}
+                    aria-pressed={on}
+                    onClick={() =>
+                      // new: toggle independently; edit: move the chore to this person
+                      setChorePeople(
+                        editingChore !== 'new' ? [p.id] : on ? chorePeople.filter((id) => id !== p.id) : [...chorePeople, p.id]
+                      )
+                    }
                     className={`pressable rounded-full border-2 px-4 py-2 text-base font-bold ${
                       on ? 'border-transparent' : 'border-line bg-card text-ink-soft'
                     }`}
@@ -782,7 +809,7 @@ function ChoresTab() {
             <BigButton variant="ghost" onClick={() => setEditingChore(null)}>
               Cancel
             </BigButton>
-            <BigButton onClick={saveChore} disabled={!choreTitle.trim() || !chorePerson}>
+            <BigButton onClick={saveChore} disabled={!choreTitle.trim() || chorePeople.length === 0}>
               Save
             </BigButton>
           </div>
